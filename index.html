@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MTR Real-Time Train Arrival</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .mtr-line-ktl { border-left: 8px solid #00ab4e; }
+        .mtr-line-isl { border-left: 8px solid #0071bc; }
+        .mtr-line-twl { border-left: 8px solid #e2231a; }
+        .mtr-line-tcl { border-left: 8px solid #f7943e; }
+        .mtr-line-tml { border-left: 8px solid #9a3820; }
+        .mtr-line-eal { border-left: 8px solid #5ebce4; }
+        .mtr-line-tkl { border-left: 8px solid #a35eb5; }
+        .mtr-line-ael { border-left: 8px solid #00888a; }
+        .mtr-line-sil { border-left: 8px solid #fbbe21; }
+        .mtr-line-drl { border-left: 8px solid #f582a8; }
+        
+        .loading-spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #3498db;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* Custom scrollbar for search results */
+        #searchSuggestions::-webkit-scrollbar {
+            width: 6px;
+        }
+        #searchSuggestions::-webkit-scrollbar-thumb {
+            background-color: #cbd5e1;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen p-4 md:p-8">
+    <div class="max-w-2xl mx-auto bg-white rounded-xl shadow-lg overflow-hidden">
+        <!-- Header -->
+        <div class="bg-slate-800 p-6 text-white text-center flex flex-col items-center">
+            <img src="https://mtrtungchunglineextension.hk/wp-content/themes/mtr1/assets/image/MTR_logo.svg" 
+                 alt="MTR Logo" 
+                 class="h-12 w-auto mb-4 bg-white p-1 rounded-sm"
+                 onerror="this.style.display='none'">
+            <h1 class="text-2xl font-bold">MTR Next Train</h1>
+            <p class="text-slate-400 text-sm mt-1">Real-time arrival information</p>
+        </div>
+
+        <!-- Search Bar -->
+        <div class="p-6 pb-0">
+            <div class="relative">
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Quick Search Station</label>
+                <div class="relative">
+                    <input type="text" id="stationSearch" placeholder="Search e.g. Central, Mong Kok..." 
+                           class="w-full p-3 pl-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all">
+                    <svg class="w-5 h-5 text-gray-400 absolute left-3 top-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                    </svg>
+                </div>
+                <!-- Suggestions Dropdown -->
+                <div id="searchSuggestions" class="absolute z-10 w-full bg-white border border-gray-200 rounded-lg shadow-xl mt-1 max-h-60 overflow-y-auto hidden">
+                    <!-- Results populated via JS -->
+                </div>
+            </div>
+            <div class="flex items-center gap-2 mt-4">
+                <div class="flex-grow border-t border-gray-200"></div>
+                <span class="text-xs text-gray-400 font-medium px-2 uppercase tracking-widest">or browse by line</span>
+                <div class="flex-grow border-t border-gray-200"></div>
+            </div>
+        </div>
+
+        <!-- Selectors -->
+        <div class="p-6 pt-4 space-y-4 border-b">
+            <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Select Line</label>
+                <select id="lineSelect" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all">
+                    <option value="">-- Choose a Line --</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Select Station</label>
+                <select id="stationSelect" disabled class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all disabled:bg-gray-50 disabled:cursor-not-allowed">
+                    <option value="">-- Choose a Station --</option>
+                </select>
+            </div>
+            <div id="updateStatus" class="text-xs text-gray-500 flex items-center justify-between px-1">
+                <span id="lastUpdated"></span>
+                <span id="autoRefreshCounter"></span>
+            </div>
+        </div>
+
+        <!-- Info/Error Message -->
+        <div id="messageBox" class="p-4 mx-6 mt-4 rounded-lg bg-blue-50 text-blue-700 text-sm hidden"></div>
+
+        <!-- Real-time Data Display -->
+        <div id="resultsArea" class="p-6 space-y-6 hidden">
+            <!-- UP Direction -->
+            <div>
+                <h3 class="flex items-center justify-between text-lg font-bold mb-3 text-gray-800 border-b pb-2">
+                    <span id="upDirectionName">Direction: UP</span>
+                    <span class="text-xs font-normal text-gray-500 uppercase tracking-wider">Platform 1/3</span>
+                </h3>
+                <div id="upContainer" class="space-y-3"></div>
+            </div>
+
+            <!-- DOWN Direction -->
+            <div>
+                <h3 class="flex items-center justify-between text-lg font-bold mb-3 text-gray-800 border-b pb-2">
+                    <span id="downDirectionName">Direction: DOWN</span>
+                    <span class="text-xs font-normal text-gray-500 uppercase tracking-wider">Platform 2/4</span>
+                </h3>
+                <div id="downContainer" class="space-y-3"></div>
+            </div>
+        </div>
+
+        <!-- Loading State -->
+        <div id="loader" class="p-12 flex flex-col items-center justify-center hidden">
+            <div class="loading-spinner mb-4"></div>
+            <p class="text-gray-500">Fetching live train schedules...</p>
+        </div>
+        
+        <!-- Placeholder State -->
+        <div id="placeholder" class="p-12 text-center text-gray-400">
+            <svg class="w-16 h-16 mx-auto mb-4 opacity-20" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
+            <p>Search for a station or select a line to begin</p>
+        </div>
+    </div>
+
+    <script>
+        const MTR_LINES = {
+            "KTL": { name: "Kwun Tong Line", color: "ktl", stations: { "WHA": "Whampoa", "HOM": "Ho Man Tin", "YMT": "Yau Ma Tei", "MOK": "Mong Kok", "PRE": "Prince Edward", "SKM": "Shek Kip Mei", "KOT": "Kowloon Tong", "LOF": "Lok Fu", "WTS": "Wong Tai Sin", "DIH": "Diamond Hill", "CHH": "Choi Hung", "KOB": "Kowloon Bay", "NTK": "Ngau Tau Kok", "KWT": "Kwun Tong", "LAT": "Lam Tin", "YAT": "Yau Tong", "TIK": "Tiu Keng Leng" } },
+            "ISL": { name: "Island Line", color: "isl", stations: { "KET": "Kennedy Town", "HKU": "HKU", "SYP": "Sai Ying Pun", "SHW": "Sheung Wan", "CEN": "Central", "ADM": "Admiralty", "WAC": "Wan Chai", "CAB": "Causeway Bay", "TIH": "Tin Hau", "FOH": "Fortress Hill", "NOP": "North Point", "QUB": "Quarry Bay", "TAK": "Tai Koo", "SWH": "Sai Wan Ho", "SKW": "Shau Kei Wan", "HFC": "Heng Fa Chuen", "CHW": "Chai Wan" } },
+            "TWL": { name: "Tsuen Wan Line", color: "twl", stations: { "CEN": "Central", "ADM": "Admiralty", "TST": "Tsim Sha Tsui", "JOR": "Jordan", "YMT": "Yau Ma Tei", "MOK": "Mong Kok", "PRE": "Prince Edward", "SSP": "Sham Shui Po", "CSW": "Cheung Sha Wan", "LCK": "Lai Chi Kok", "MEF": "Mei Foo", "LAK": "Lai King", "KWF": "Kwai Fong", "KWH": "Kwai Hing", "TWH": "Tai Wo Hau", "TSW": "Tsuen Wan" } },
+            "TML": { name: "Tuen Ma Line", color: "tml", stations: { "WKS": "Wu Kai Sha", "MOS": "Ma On Shan", "HEO": "Heng On", "TSH": "Tai Shui Hang", "SHM": "Shek Mun", "CIO": "City One", "STW": "Sha Tin Wai", "CKT": "Che Kung Temple", "TAW": "Tai Wai", "HIK": "Hin Keng", "DIH": "Diamond Hill", "KAT": "Kai Tak", "SUW": "Sung Wong Toi", "TKW": "To Kwa Wan", "HOM": "Ho Man Tin", "HUH": "Hung Hom", "ETS": "East Tsim Sha Tsui", "AUS": "Austin", "NAC": "Nam Cheong", "MEF": "Mei Foo", "TWW": "Tsuen Wan West", "KSR": "Kam Sheung Road", "YUL": "Yuen Long", "LOP": "Long Ping", "TIS": "Tin Shui Wai", "SIH": "Siu Hong", "TUM": "Tuen Mun" } },
+            "EAL": { name: "East Rail Line", color: "eal", stations: { "ADM": "Admiralty", "EXC": "Exhibition Centre", "HUH": "Hung Hom", "MKK": "Mong Kok East", "KOT": "Kowloon Tong", "TAW": "Tai Wai", "SHT": "Sha Tin", "FOT": "Fo Tan", "RAC": "Racecourse", "UNI": "University", "TAP": "Tai Po Market", "TWO": "Tai Wo", "FAN": "Fanling", "SHS": "Sheung Shui", "LOW": "Lo Wu", "LMC": "Lok Ma Chau" } },
+            "TCL": { name: "Tung Chung Line", color: "tcl", stations: { "HOK": "Hong Kong", "KOW": "Kowloon", "OLY": "Olympic", "NAC": "Nam Cheong", "LAK": "Lai King", "TSY": "Tsing Yi", "SUN": "Sunny Bay", "TUC": "Tung Chung" } },
+            "TKL": { name: "Tseung Kwan O Line", color: "tkl", stations: { "NOP": "North Point", "QUB": "Quarry Bay", "YAT": "Yau Tong", "TIK": "Tiu Keng Leng", "TKO": "Tseung Kwan O", "LHP": "LOHAS Park", "HAH": "Hang Hau", "POA": "Po Lam" } },
+            "SIL": { name: "South Island Line", color: "sil", stations: { "ADM": "Admiralty", "OCP": "Ocean Park", "WCH": "Wong Chuk Hang", "LET": "Lei Tung", "SOH": "South Horizons" } },
+            "AEL": { name: "Airport Express", color: "ael", stations: { "HOK": "Hong Kong", "KOW": "Kowloon", "TSY": "Tsing Yi", "AIR": "Airport", "AWE": "AsiaWorld-Expo" } },
+            "DRL": { name: "Disneyland Resort Line", color: "drl", stations: { "SUN": "Sunny Bay", "DIS": "Disneyland Resort" } }
+        };
+
+        const lineSelect = document.getElementById('lineSelect');
+        const stationSelect = document.getElementById('stationSelect');
+        const stationSearch = document.getElementById('stationSearch');
+        const searchSuggestions = document.getElementById('searchSuggestions');
+        const resultsArea = document.getElementById('resultsArea');
+        const loader = document.getElementById('loader');
+        const placeholder = document.getElementById('placeholder');
+        const upContainer = document.getElementById('upContainer');
+        const downContainer = document.getElementById('downContainer');
+        const messageBox = document.getElementById('messageBox');
+        
+        let refreshTimer = null;
+        let countdown = 30;
+
+        // Init Lines
+        Object.entries(MTR_LINES).forEach(([code, data]) => {
+            const opt = document.createElement('option');
+            opt.value = code;
+            opt.textContent = data.name;
+            lineSelect.appendChild(opt);
+        });
+
+        // Search logic
+        stationSearch.addEventListener('input', (e) => {
+            const query = e.target.value.toLowerCase().trim();
+            if (query.length < 1) {
+                searchSuggestions.classList.add('hidden');
+                return;
+            }
+
+            const matches = [];
+            Object.entries(MTR_LINES).forEach(([lCode, lData]) => {
+                Object.entries(lData.stations).forEach(([sCode, sName]) => {
+                    if (sName.toLowerCase().includes(query)) {
+                        matches.push({ lCode, lName: lData.name, sCode, sName });
+                    }
+                });
+            });
+
+            if (matches.length > 0) {
+                searchSuggestions.innerHTML = '';
+                matches.forEach(m => {
+                    const div = document.createElement('div');
+                    div.className = "p-3 hover:bg-gray-100 cursor-pointer border-b last:border-0";
+                    div.innerHTML = `
+                        <div class="font-bold text-gray-800">${m.sName}</div>
+                        <div class="text-xs text-gray-500">${m.lName}</div>
+                    `;
+                    div.onclick = () => {
+                        selectStationFromSearch(m.lCode, m.sCode);
+                    };
+                    searchSuggestions.appendChild(div);
+                });
+                searchSuggestions.classList.remove('hidden');
+            } else {
+                searchSuggestions.classList.add('hidden');
+            }
+        });
+
+        // Hide suggestions when clicking outside
+        document.addEventListener('click', (e) => {
+            if (!stationSearch.contains(e.target) && !searchSuggestions.contains(e.target)) {
+                searchSuggestions.classList.add('hidden');
+            }
+        });
+
+        function selectStationFromSearch(lineCode, staCode) {
+            stationSearch.value = getStationName(staCode);
+            searchSuggestions.classList.add('hidden');
+            
+            // Sync the manual selectors
+            lineSelect.value = lineCode;
+            lineSelect.dispatchEvent(new Event('change'));
+            stationSelect.value = staCode;
+            
+            fetchData();
+            startAutoRefresh();
+        }
+
+        // Event: Line Selected
+        lineSelect.addEventListener('change', () => {
+            const lineCode = lineSelect.value;
+            stationSelect.innerHTML = '<option value="">-- Choose a Station --</option>';
+            resetUI();
+
+            if (lineCode) {
+                const stations = MTR_LINES[lineCode].stations;
+                Object.entries(stations).forEach(([sCode, sName]) => {
+                    const opt = document.createElement('option');
+                    opt.value = sCode;
+                    opt.textContent = sName;
+                    stationSelect.appendChild(opt);
+                });
+                stationSelect.disabled = false;
+            } else {
+                stationSelect.disabled = true;
+            }
+        });
+
+        // Event: Station Selected
+        stationSelect.addEventListener('change', () => {
+            stationSearch.value = ""; // Clear search if using manual dropdown
+            fetchData();
+            startAutoRefresh();
+        });
+
+        function resetUI() {
+            resultsArea.classList.add('hidden');
+            placeholder.classList.remove('hidden');
+            messageBox.classList.add('hidden');
+            stopAutoRefresh();
+        }
+
+        async function fetchData() {
+            const line = lineSelect.value;
+            const sta = stationSelect.value;
+            if (!line || !sta) return;
+
+            placeholder.classList.add('hidden');
+            loader.classList.remove('hidden');
+            messageBox.classList.add('hidden');
+
+            try {
+                const url = `https://rt.data.gov.hk/v1/transport/mtr/getSchedule.php?line=${line}&sta=${sta}`;
+                const response = await fetch(url);
+                const result = await response.json();
+
+                if (result.status === 0) {
+                    showMessage(result.message || "Special train service in effect. No real-time data.");
+                    resultsArea.classList.add('hidden');
+                } else if (result.status === 1) {
+                    renderData(result.data[`${line}-${sta}`], line);
+                }
+            } catch (err) {
+                showMessage("Connection error. Please try again later.", "error");
+            } finally {
+                loader.classList.add('hidden');
+                document.getElementById('lastUpdated').textContent = "Last update: " + new Date().toLocaleTimeString();
+                countdown = 30;
+            }
+        }
+
+        function renderData(data, lineCode) {
+            resultsArea.classList.remove('hidden');
+            upContainer.innerHTML = '';
+            downContainer.innerHTML = '';
+
+            const lineTheme = `mtr-line-${MTR_LINES[lineCode].color}`;
+
+            // Handle UP
+            if (data.UP && data.UP.length > 0) {
+                document.getElementById('upDirectionName').textContent = `To ${getStationName(data.UP[0].dest)}`;
+                data.UP.forEach(train => upContainer.appendChild(createTrainCard(train, lineTheme)));
+            } else {
+                upContainer.innerHTML = '<p class="text-sm text-gray-400 italic py-2">No trains in this direction</p>';
+            }
+
+            // Handle DOWN
+            if (data.DOWN && data.DOWN.length > 0) {
+                document.getElementById('downDirectionName').textContent = `To ${getStationName(data.DOWN[0].dest)}`;
+                data.DOWN.forEach(train => downContainer.appendChild(createTrainCard(train, lineTheme)));
+            } else {
+                downContainer.innerHTML = '<p class="text-sm text-gray-400 italic py-2">No trains in this direction</p>';
+            }
+        }
+
+        function createTrainCard(train, lineTheme) {
+            const div = document.createElement('div');
+            div.className = `bg-white border rounded-lg p-3 flex justify-between items-center shadow-sm hover:shadow-md transition-shadow ${lineTheme}`;
+            
+            const timeStr = train.time.split(' ')[1].substring(0, 5);
+            const isArriving = train.ttnt === "0";
+            
+            div.innerHTML = `
+                <div class="flex items-center gap-3">
+                    <span class="bg-gray-100 text-gray-600 px-2 py-1 rounded text-xs font-bold border">PLAT ${train.plat}</span>
+                    <div>
+                        <div class="text-sm font-semibold text-gray-700">${getStationName(train.dest)}</div>
+                        <div class="text-xs text-gray-400">${timeStr} Arrival</div>
+                    </div>
+                </div>
+                <div class="text-right">
+                    <div class="${isArriving ? 'text-green-600 font-black animate-pulse' : 'text-red-600 font-bold'} text-lg">
+                        ${isArriving ? 'ARRIVING' : train.ttnt + ' <span class="text-xs font-normal">min</span>'}
+                    </div>
+                </div>
+            `;
+            return div;
+        }
+
+        function getStationName(code) {
+            for (let line of Object.values(MTR_LINES)) {
+                if (line.stations[code]) return line.stations[code];
+            }
+            return code;
+        }
+
+        function showMessage(msg, type = "info") {
+            messageBox.textContent = msg;
+            messageBox.classList.remove('hidden', 'bg-blue-50', 'text-blue-700', 'bg-red-50', 'text-red-700');
+            if (type === "error") {
+                messageBox.classList.add('bg-red-50', 'text-red-700');
+            } else {
+                messageBox.classList.add('bg-blue-50', 'text-blue-700');
+            }
+        }
+
+        function startAutoRefresh() {
+            stopAutoRefresh();
+            refreshTimer = setInterval(() => {
+                countdown--;
+                document.getElementById('autoRefreshCounter').textContent = `Refreshing in ${countdown}s`;
+                if (countdown <= 0) {
+                    fetchData();
+                }
+            }, 1000);
+        }
+
+        function stopAutoRefresh() {
+            if (refreshTimer) clearInterval(refreshTimer);
+            document.getElementById('autoRefreshCounter').textContent = "";
+        }
+    </script>
+</body>
+</html>
